@@ -63,7 +63,10 @@ export const BillingPage: React.FC<BillingPageProps> = ({
   // Price Reduce (Aromake / Discount) State
   const [isReduceOpen, setIsReduceOpen] = useState<boolean>(false);
   const [reduceAmountInput, setReduceAmountInput] = useState<string>('5'); // Default -5 as shown in screenshot
-  const [selectedReduceProductId, setSelectedReduceProductId] = useState<string>(products[0]?.id || '');
+  // Multi-select product IDs for reduction
+  const [selectedReduceProductIds, setSelectedReduceProductIds] = useState<string[]>(
+    products.map((p) => p.id)
+  );
   // Map of productId -> discount amount (e.g. { 'p1': 5 })
   const [productReductions, setProductReductions] = useState<Record<string, number>>({});
   const [reduceNotification, setReduceNotification] = useState<string | null>(null);
@@ -154,38 +157,62 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     });
   };
 
-  // Apply price reduction for the selected radio product
-  const handleApplyReduction = (targetProductId?: string, customAmt?: number) => {
-    const prodId = targetProductId || selectedReduceProductId;
-    const prod = products.find((p) => p.id === prodId);
-    if (!prod) return;
+  // Toggle a single product in the multi-select reduction list
+  const handleToggleReduceProduct = (prodId: string) => {
+    setSelectedReduceProductIds((prev) =>
+      prev.includes(prodId) ? prev.filter((id) => id !== prodId) : [...prev, prodId]
+    );
+  };
+
+  const handleSelectAllReduceProducts = () => {
+    setSelectedReduceProductIds(products.map((p) => p.id));
+  };
+
+  const handleDeselectAllReduceProducts = () => {
+    setSelectedReduceProductIds([]);
+  };
+
+  // Apply price reduction for all selected products
+  const handleApplyReduction = (customAmt?: number) => {
+    if (selectedReduceProductIds.length === 0) {
+      setReduceNotification('Please select at least one product.');
+      setTimeout(() => setReduceNotification(null), 2500);
+      return;
+    }
 
     const amt = customAmt !== undefined ? customAmt : Math.abs(parseFloat(reduceAmountInput) || 5);
-    const newReductions = {
-      ...productReductions,
-      [prodId]: amt,
-    };
-    setProductReductions(newReductions);
+    const newReductions = { ...productReductions };
 
-    // Recalculate price if KG is already entered for this product
-    const baseRate = getBaseProductRate(prod);
-    const newRate = Math.max(0, baseRate - amt);
-    setBillingInputs((prev) => {
-      const existing = prev[prodId];
-      if (existing && existing.kgInput && parseFloat(existing.kgInput) > 0) {
-        const kg = parseFloat(existing.kgInput);
-        return {
-          ...prev,
-          [prodId]: {
-            ...existing,
-            priceInput: Math.round(kg * newRate).toString(),
-          },
-        };
-      }
-      return prev;
+    selectedReduceProductIds.forEach((prodId) => {
+      newReductions[prodId] = amt;
     });
 
-    setReduceNotification(`Reduced ₹${amt}/kg for "${prod.name}" (Now ₹${newRate}/kg)`);
+    setProductReductions(newReductions);
+
+    // Recalculate price if KG is already entered for these products
+    setBillingInputs((prev) => {
+      const updated = { ...prev };
+      selectedReduceProductIds.forEach((prodId) => {
+        const prod = products.find((p) => p.id === prodId);
+        if (!prod) return;
+        const existing = updated[prodId];
+        if (existing && existing.kgInput && parseFloat(existing.kgInput) > 0) {
+          const kg = parseFloat(existing.kgInput);
+          const baseRate = getBaseProductRate(prod);
+          const newRate = Math.max(0, baseRate - amt);
+          updated[prodId] = {
+            ...existing,
+            priceInput: Math.round(kg * newRate).toString(),
+          };
+        }
+      });
+      return updated;
+    });
+
+    const count = selectedReduceProductIds.length;
+    setReduceNotification(
+      `Reduced ₹${amt}/kg for ${count} product${count > 1 ? 's' : ''}!`
+    );
     setTimeout(() => setReduceNotification(null), 3500);
   };
 
@@ -534,26 +561,42 @@ export const BillingPage: React.FC<BillingPageProps> = ({
           </div>
         )}
 
-        {/* Expanded Dropdown Drawer for Product Radio Selection */}
+        {/* Expanded Dropdown Drawer for Multi-Product Selection */}
         {isReduceOpen && (
           <div className="mt-2 bg-white border-2 border-emerald-300 rounded-3xl p-3.5 shadow-md space-y-3 animate-in fade-in slide-in-from-top-2">
-            {/* Header & Clear Option */}
-            <div className="flex items-center justify-between pb-2 border-b border-emerald-100">
+            {/* Header & Select All / Deselect Controls */}
+            <div className="flex items-center justify-between pb-2 border-b border-emerald-100 flex-wrap gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
                 <Percent className="w-4 h-4 text-emerald-700" />
-                <span>Select Product to Reduce Price (-₹{reduceAmountInput || '5'})</span>
+                <span>Select Products ({selectedReduceProductIds.length}/{products.length})</span>
               </div>
 
-              {activeReductionsCount > 0 && (
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleClearAllReductions}
-                  className="text-[11px] font-bold text-red-600 hover:text-red-700 flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-lg border border-red-200"
+                  onClick={handleSelectAllReduceProducts}
+                  className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200"
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset Rates</span>
+                  Select All
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={handleDeselectAllReduceProducts}
+                  className="text-[11px] font-bold text-gray-600 hover:text-gray-800 bg-gray-100 px-2 py-0.5 rounded-lg"
+                >
+                  Clear
+                </button>
+                {activeReductionsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearAllReductions}
+                    className="text-[11px] font-bold text-red-600 hover:text-red-700 flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-lg border border-red-200"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Quick Reduction Amount Selector */}
@@ -567,9 +610,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                     type="button"
                     onClick={() => {
                       setReduceAmountInput(amt.toString());
-                      if (selectedReduceProductId) {
-                        handleApplyReduction(selectedReduceProductId, amt);
-                      }
+                      handleApplyReduction(amt);
                     }}
                     className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all ${
                       isSelected
@@ -583,13 +624,13 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               })}
             </div>
 
-            {/* Radio Button List of All Chicken Products */}
+            {/* Multi-Select Checkbox List of All Chicken Products */}
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {products.map((product) => {
                 const baseRate = getBaseProductRate(product);
                 const currentReduction = productReductions[product.id] || 0;
                 const effectiveRate = Math.max(0, baseRate - currentReduction);
-                const isRadioSelected = selectedReduceProductId === product.id;
+                const isChecked = selectedReduceProductIds.includes(product.id);
                 const hasActiveDiscount = currentReduction > 0;
 
                 const targetDiscountVal = parseFloat(reduceAmountInput) || 5;
@@ -599,23 +640,20 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <label
                     key={product.id}
                     className={`flex items-center justify-between p-2.5 rounded-2xl border transition-all cursor-pointer select-none ${
-                      isRadioSelected
-                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
+                      isChecked
+                        ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500/20'
                         : hasActiveDiscount
-                        ? 'bg-emerald-50/50 border-emerald-300'
+                        ? 'bg-emerald-50/40 border-emerald-300'
                         : 'bg-gray-50/70 border-gray-200 hover:bg-emerald-50/30'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      {/* Radio button circle */}
+                      {/* Multi-select Checkbox */}
                       <input
-                        type="radio"
-                        name="reduce-product-radio"
-                        checked={isRadioSelected}
-                        onChange={() => {
-                          setSelectedReduceProductId(product.id);
-                        }}
-                        className="w-4 h-4 text-emerald-600 border-gray-300 focus:ring-emerald-500 cursor-pointer accent-[#00a859]"
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggleReduceProduct(product.id)}
+                        className="w-4 h-4 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer accent-[#00a859]"
                       />
                       <div className="truncate">
                         <span className="text-xs sm:text-sm font-bold text-gray-900 block truncate">
@@ -643,7 +681,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                           <span className="text-xs font-bold text-gray-700 block">
                             ₹{baseRate}/kg
                           </span>
-                          {isRadioSelected && (
+                          {isChecked && (
                             <span className="text-[10px] font-bold text-emerald-600">
                               → ₹{previewRate} (-₹{targetDiscountVal})
                             </span>
@@ -671,18 +709,18 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               })}
             </div>
 
-            {/* Apply Reduction Button */}
+            {/* Apply Reduction Button to All Selected Products */}
             <div className="pt-1">
               <button
                 id="btn-apply-price-reduction"
                 type="button"
                 onClick={() => handleApplyReduction()}
-                className="w-full py-2.5 px-3 bg-[#00a859] hover:bg-[#00964f] active:bg-emerald-800 text-white font-extrabold text-xs sm:text-sm rounded-2xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-98"
+                disabled={selectedReduceProductIds.length === 0}
+                className="w-full py-2.5 px-3 bg-[#00a859] hover:bg-[#00964f] active:bg-emerald-800 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm rounded-2xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-98"
               >
                 <Check className="w-4 h-4" />
                 <span>
-                  Apply -₹{reduceAmountInput || '5'} to{' '}
-                  {products.find((p) => p.id === selectedReduceProductId)?.name || 'Selected Product'}
+                  Apply -₹{reduceAmountInput || '5'} to {selectedReduceProductIds.length} Selected Product{selectedReduceProductIds.length === 1 ? '' : 's'}
                 </span>
               </button>
             </div>
@@ -691,7 +729,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
       </div>
 
       {/* Products Section Header */}
-      <div className="flex items-center justify-between mb-2.5 px-1">
+      <div className="flex items-center justify-between mb-2 px-1">
         <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950 uppercase tracking-wide">
           <ShoppingBag className="w-4 h-4 text-emerald-700" />
           <span>Chicken Products ({products.length})</span>
@@ -704,13 +742,13 @@ export const BillingPage: React.FC<BillingPageProps> = ({
             className="text-[11px] font-bold text-gray-500 hover:text-red-600 flex items-center gap-1 transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Reset</span>
+            <span>Reset All</span>
           </button>
         )}
       </div>
 
-      {/* Product Billing Cards with Synchronized KG & Price Inputs */}
-      <div className="space-y-2.5">
+      {/* Compact Chicken Products List (Small: Name, KG & Price only) */}
+      <div className="space-y-1.5">
         {filteredProducts.map((product) => {
           const baseRate = getBaseProductRate(product);
           const currentReduction = productReductions[product.id] || 0;
@@ -725,24 +763,24 @@ export const BillingPage: React.FC<BillingPageProps> = ({
             <div
               key={product.id}
               id={`billing-card-${product.id}`}
-              className={`bg-white rounded-2xl p-3 transition-all border ${
+              className={`bg-white rounded-2xl px-3 py-2 transition-all border flex items-center justify-between gap-2 ${
                 isItemActive
                   ? 'border-emerald-500 shadow-sm ring-1 ring-emerald-500/20 bg-emerald-50/20'
-                  : 'border-emerald-200/80 hover:border-emerald-300 shadow-xs'
+                  : 'border-emerald-200/80 hover:border-emerald-300 shadow-2xs'
               }`}
             >
-              {/* Product Title and Rate Badge */}
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2 min-w-0">
+              {/* Product Name and Rate */}
+              <div className="min-w-0 flex-1 pr-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <h4 className="text-xs sm:text-sm font-bold text-gray-900 truncate">
                     {product.name}
                   </h4>
                   {hasDiscount ? (
                     <div className="flex items-center gap-1">
-                      <span className="px-2 py-0.5 rounded-lg bg-[#00a859] text-white text-[10px] font-extrabold flex-shrink-0 shadow-2xs">
-                        ₹{rate}/kg
+                      <span className="px-1.5 py-0.2 rounded-md bg-[#00a859] text-white text-[10px] font-black shadow-2xs">
+                        ₹{rate}
                       </span>
-                      <span className="text-[10px] font-bold text-gray-400 line-through">
+                      <span className="text-[9px] font-bold text-gray-400 line-through">
                         ₹{baseRate}
                       </span>
                       <span className="text-[9px] font-extrabold text-emerald-700 bg-emerald-100 px-1 py-0.2 rounded">
@@ -750,12 +788,48 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                       </span>
                     </div>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-extrabold flex-shrink-0">
+                    <span className="px-1.5 py-0.2 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                       ₹{rate}/kg
                     </span>
                   )}
                 </div>
+              </div>
 
+              {/* Compact KG and Price Input Controls */}
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {/* KG Input */}
+                <div className="relative w-20 sm:w-24">
+                  <input
+                    id={`input-kg-${product.id}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={currentKg}
+                    onChange={(e) => handleKgChange(product.id, e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-2 py-1.5 pr-6 bg-white border border-gray-300 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500/30 rounded-xl text-xs sm:text-sm font-bold text-gray-900 outline-none text-right transition-all shadow-2xs"
+                  />
+                  <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-gray-400 pointer-events-none">
+                    KG
+                  </span>
+                </div>
+
+                {/* Price Input */}
+                <div className="relative w-20 sm:w-24">
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-700 pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id={`input-price-${product.id}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={currentPrice}
+                    onChange={(e) => handlePriceChange(product.id, e.target.value)}
+                    placeholder="0"
+                    className="w-full pl-5 pr-2 py-1.5 bg-white border border-gray-300 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500/30 rounded-xl text-xs sm:text-sm font-bold text-gray-900 outline-none text-right transition-all shadow-2xs"
+                  />
+                </div>
+
+                {/* Clear Item Button if Active */}
                 {isItemActive && (
                   <button
                     type="button"
@@ -766,66 +840,6 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
-              </div>
-
-              {/* Automatic Calculation Input Fields: KG and PRICE */}
-              <div className="grid grid-cols-2 gap-2 mb-2">
-                {/* KG Input */}
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">
-                    {t.kg}
-                  </label>
-                  <div className="relative flex items-center">
-                    <input
-                      id={`input-kg-${product.id}`}
-                      type="text"
-                      inputMode="decimal"
-                      value={currentKg}
-                      onChange={(e) => handleKgChange(product.id, e.target.value)}
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 bg-white border border-gray-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 rounded-xl text-xs sm:text-sm font-bold text-gray-900 outline-none transition-all shadow-inner"
-                    />
-                    <span className="absolute right-2 text-[10px] font-bold text-gray-400">
-                      KG
-                    </span>
-                  </div>
-                </div>
-
-                {/* Price Input */}
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">
-                    {t.price}
-                  </label>
-                  <div className="relative flex items-center">
-                    <span className="absolute left-2.5 text-xs font-bold text-emerald-700">
-                      ₹
-                    </span>
-                    <input
-                      id={`input-price-${product.id}`}
-                      type="text"
-                      inputMode="decimal"
-                      value={currentPrice}
-                      onChange={(e) => handlePriceChange(product.id, e.target.value)}
-                      placeholder="0"
-                      className="w-full pl-6 pr-2 py-2 bg-white border border-gray-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 rounded-xl text-xs sm:text-sm font-bold text-gray-900 outline-none transition-all shadow-inner text-right"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Touch-Friendly Quick Weight Stepper Buttons */}
-              <div className="flex items-center gap-1.5 pt-1 border-t border-gray-100 overflow-x-auto scrollbar-none">
-                <span className="text-[10px] font-medium text-gray-400 pl-0.5">Quick:</span>
-                {[0.5, 1, 2, 5].map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => handleQuickWeightAdd(product.id, w)}
-                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-lg transition-colors active:scale-95 border border-emerald-200/50"
-                  >
-                    +{w}kg
-                  </button>
-                ))}
               </div>
             </div>
           );
