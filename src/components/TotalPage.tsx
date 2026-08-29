@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Scale, IndianRupee, Layers, Calendar, Filter } from 'lucide-react';
+import { BarChart3, Scale, IndianRupee, Layers, Calendar, Filter, FileSpreadsheet, Download } from 'lucide-react';
 import { Bill, LanguageCode, ProductItem } from '../types';
-import { formatDisplayDate, getTodayDateString } from '../utils/storage';
+import { exportBillsToCSV, formatDisplayDate, getTodayDateString } from '../utils/storage';
 import { TRANSLATIONS } from '../utils/translations';
 
 interface TotalPageProps {
@@ -110,7 +110,7 @@ export const TotalPage: React.FC<TotalPageProps> = ({
       </div>
 
       {/* Grand Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 mb-4">
+      <div className="grid grid-cols-2 gap-3 mb-3">
         {/* Total KG Sold */}
         <div className="bg-white border-2 border-emerald-300 rounded-3xl p-4 shadow-xs">
           <div className="flex items-center gap-2 mb-1 text-emerald-700">
@@ -148,6 +148,21 @@ export const TotalPage: React.FC<TotalPageProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Save Sales Report File to Phone Button */}
+      {targetBills.length > 0 && (
+        <div className="mb-3">
+          <button
+            id="btn-export-totals-file"
+            type="button"
+            onClick={() => exportBillsToCSV(targetBills)}
+            className="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition-colors active:scale-98"
+          >
+            <Download className="w-4 h-4 text-emerald-700" />
+            <span>Save {filterMode === 'today' ? "Today's" : 'All-Time'} Report File to Phone (.CSV)</span>
+          </button>
+        </div>
+      )}
 
       {/* Product Totals Section (Shows ALL products) */}
       <div className="bg-white border border-emerald-200 rounded-3xl p-4 shadow-xs">

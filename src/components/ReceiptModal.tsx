@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Bluetooth, Printer, X, Check, AlertCircle } from 'lucide-react';
+import { Bluetooth, Printer, X, Check, AlertCircle, Download } from 'lucide-react';
 import { Bill, LanguageCode, ShopSettings } from '../types';
 import { printViaBluetooth } from '../utils/bluetoothPrinter';
-import { formatDisplayDate } from '../utils/storage';
+import { formatDisplayDate, saveReceiptAsTextFile } from '../utils/storage';
 import { TRANSLATIONS } from '../utils/translations';
 
 interface ReceiptModalProps {
@@ -188,7 +188,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             <span>{isPrinting ? 'Printing...' : t.bluetoothPrint}</span>
           </button>
 
-          {/* Browser / Thermal System Print */}
+          {/* Browser / Thermal System Print & Save File */}
           <div className="grid grid-cols-2 gap-2">
             <button
               id="modal-system-print-btn"
@@ -201,14 +201,27 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </button>
 
             <button
-              id="modal-close-action-btn"
+              id="modal-save-file-btn"
               type="button"
-              onClick={onClose}
-              className="py-2.5 px-3 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-2xl font-bold text-xs flex items-center justify-center transition-colors touch-manipulation"
+              onClick={() => {
+                saveReceiptAsTextFile(bill, settings);
+                setStatusMessage({ type: 'success', text: `Saved bill file to phone: Bill_${bill.billNumber}_${bill.date}.txt` });
+              }}
+              className="py-2.5 px-3 bg-white hover:bg-emerald-50 border-2 border-emerald-600 text-emerald-700 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors touch-manipulation"
             >
-              Close
+              <Download className="w-4 h-4" />
+              <span>Save File</span>
             </button>
           </div>
+
+          <button
+            id="modal-close-action-btn"
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl font-bold text-xs flex items-center justify-center transition-colors touch-manipulation"
+          >
+            Close
+          </button>
         </div>
       </div>
     </div>

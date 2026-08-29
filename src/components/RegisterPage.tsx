@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { BookOpen, Search, Trash2, Printer, Calendar, ArrowRight, Building2 } from 'lucide-react';
+import { BookOpen, Search, Trash2, Printer, Calendar, ArrowRight, Building2, Download } from 'lucide-react';
 import { Bill, LanguageCode, ShopSettings } from '../types';
-import { formatDisplayDate } from '../utils/storage';
+import { exportBillsToCSV, formatDisplayDate } from '../utils/storage';
 import { TRANSLATIONS } from '../utils/translations';
 
 interface RegisterPageProps {
@@ -63,9 +63,23 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           <BookOpen className="w-5 h-5 text-emerald-700" />
           <h2 className="text-base font-bold text-emerald-950">{t.recentBills}</h2>
         </div>
-        <span className="text-xs font-extrabold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-xl">
-          {bills.length} Bills
-        </span>
+        <div className="flex items-center gap-1.5">
+          {filteredBills.length > 0 && (
+            <button
+              id="btn-export-bills-csv"
+              type="button"
+              onClick={() => exportBillsToCSV(filteredBills)}
+              title="Save CSV file to phone"
+              className="p-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="text-[11px]">Save CSV</span>
+            </button>
+          )}
+          <span className="text-xs font-extrabold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-xl">
+            {bills.length} Bills
+          </span>
+        </div>
       </div>
 
       {/* Search Input Box */}

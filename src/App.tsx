@@ -7,6 +7,7 @@ import {
   getTodayDateString,
   loadBills,
   loadHotels,
+  saveHotels,
   loadLanguage,
   loadProducts,
   loadSettings,
@@ -88,6 +89,30 @@ export default function App() {
     saveSettings(newSettings);
   };
 
+  const handleSaveHotels = (updatedHotels: string[]) => {
+    setHotels(updatedHotels);
+    saveHotels(updatedHotels);
+  };
+
+  const handleAddHotel = (newHotelName: string) => {
+    const trimmed = newHotelName.trim();
+    if (!trimmed) return;
+    if (!hotels.includes(trimmed)) {
+      const updated = [...hotels, trimmed];
+      setHotels(updated);
+      saveHotels(updated);
+    }
+  };
+
+  const handleDataRestored = () => {
+    setSettings(loadSettings());
+    setProducts(loadProducts());
+    setDailyPrices(getTodayDailyPrices());
+    setBills(loadBills());
+    setHotels(loadHotels());
+    setLanguage(loadLanguage());
+  };
+
   const handleLanguageChange = (newLang: LanguageCode) => {
     setLanguage(newLang);
     saveLanguage(newLang);
@@ -128,6 +153,7 @@ export default function App() {
               onSaveBill={handleSaveBill}
               onOpenReceipt={(bill) => setActiveReceiptBill(bill)}
               onNavigateToDailyPrice={() => setCurrentPage('daily-price')}
+              onAddHotel={handleAddHotel}
             />
           )}
 
@@ -152,8 +178,12 @@ export default function App() {
           {currentPage === 'settings' && (
             <SettingsPage
               settings={settings}
+              bills={bills}
+              hotels={hotels}
               language={language}
               onSaveSettings={handleSaveSettings}
+              onSaveHotels={handleSaveHotels}
+              onDataRestored={handleDataRestored}
             />
           )}
         </main>

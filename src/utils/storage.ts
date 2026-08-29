@@ -174,14 +174,20 @@ export function deleteBill(billId: string): Bill[] {
 
 // 5. Hotels
 export const DEFAULT_HOTELS = [
-  'Aromake Restaurant',
-  'Aromake Fast Food',
-  'Aromake Biriyani Center',
-  'Grand Palace Hotel',
-  'Hotel Annapoorna',
-  'Royal Biriyani House',
-  'City Fast Food',
-  'Star Restaurant',
+  'K.N. Hotel',
+  'DJ Hotel',
+  'Babu Biriyani',
+  'S.S.S. Biriyani',
+  'Kadhar Hotel',
+  'Rahmath Hotel',
+  'Dhaba',
+  'Santhosh Fast Food',
+  'Savitha',
+  'Ibrahim Biriyani',
+  'HOPE',
+  'Murugan Vada',
+  'Saravana Hotel',
+  'Muniyandi',
 ];
 
 export function loadHotels(): string[] {
@@ -190,12 +196,18 @@ export function loadHotels(): string[] {
     if (data) {
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
+        // If stored list still had old mock hotels, migrate to user's list
+        if (parsed.includes('Aromake Restaurant') || parsed.includes('Grand Palace Hotel')) {
+          saveHotels(DEFAULT_HOTELS);
+          return DEFAULT_HOTELS;
+        }
         return parsed;
       }
     }
   } catch (e) {
     console.error('Error loading hotels:', e);
   }
+  saveHotels(DEFAULT_HOTELS);
   return DEFAULT_HOTELS;
 }
 
@@ -225,5 +237,157 @@ export function saveLanguage(lang: LanguageCode): void {
     localStorage.setItem(STORAGE_KEYS.LANGUAGE, lang);
   } catch (e) {
     console.error('Error saving language:', e);
+  }
+}
+
+// ==========================================
+// 7. FILE STORAGE ON PHONE (EXPORT / SAVE / IMPORT)
+// ==========================================
+
+export interface AppBackupData {
+  version: number;
+  exportedAt: string;
+  settings: ShopSettings;
+  products: ProductItem[];
+  dailyPrices: Record<string, DailyPriceRecord>;
+  bills: Bill[];
+  hotels: string[];
+  language: LanguageCode;
+}
+
+// Save complete local database as a JSON file to the phone's file storage
+export function exportAllDataToFile(): void {
+  try {
+    const backup: AppBackupData = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: loadSettings(),
+      products: loadProducts(),
+      dailyPrices: loadAllDailyPrices(),
+      bills: loadBills(),
+      hotels: loadHotels(),
+      language: loadLanguage(),
+    };
+
+    const jsonStr = JSON.stringify(backup, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const today = getTodayDateString();
+    a.href = url;
+    a.download = `chicken_billing_data_${today}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('Failed to export file to phone storage:', e);
+  }
+}
+
+// Restore data from a JSON file selected from phone storage
+export async function importDataFromFile(file: File): Promise<{ success: boolean; message: string }> {
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text) as Partial<AppBackupData>;
+
+    if (data.settings) saveSettings(data.settings);
+    if (data.products && Array.isArray(data.products)) saveProducts(data.products);
+    if (data.bills && Array.isArray(data.bills)) {
+      localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+    }
+    if (data.dailyPrices && typeof data.dailyPrices === 'object') {
+      localStorage.setItem(STORAGE_KEYS.DAILY_PRICES, JSON.stringify(data.dailyPrices));
+    }
+    if (data.hotels && Array.isArray(data.hotels)) saveHotels(data.hotels);
+    if (data.language) saveLanguage(data.language);
+
+    return { success: true, message: 'Data restored successfully!' };
+  } catch (e: any) {
+    console.error('Failed to import file:', e);
+    return { success: false, message: e.message || 'Invalid backup file format' };
+  }
+}
+
+// Save Bills Sales Report as a CSV file to phone storage
+export function exportBillsToCSV(bills: Bill[]): void {
+  try {
+    const headers = ['Bill No', 'Date', 'Hotel', 'Item', 'Kg', 'Rate (Rs/Kg)', 'Amount (Rs)', 'Total Bill Amount'];
+    const rows: string[][] = [];
+
+    bills.forEach((bill) => {
+      bill.items.forEach((item, index) => {
+        rows.push([
+          `#${bill.billNumber}`,
+          bill.date,
+          `"${bill.hotelName.replace(/"/g, '""')}"`,
+          `"${item.productName.replace(/"/g, '""')}"`,
+          item.kg.toFixed(2),
+          item.pricePerKg.toFixed(2),
+          item.amount.toFixed(2),
+          index === 0 ? bill.totalAmount.toFixed(2) : '',
+        ]);
+      });
+    });
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const today = getTodayDateString();
+    a.href = url;
+    a.download = `chicken_sales_report_${today}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('Failed to export CSV file to phone:', e);
+  }
+}
+
+// Save individual bill receipt as a .txt file on the phone
+export function saveReceiptAsTextFile(bill: Bill, settings: ShopSettings): void {
+  try {
+    const lines: string[] = [];
+    lines.push('================================');
+    lines.push((settings.shopName || 'CHICKEN BILLING').toUpperCase());
+    if (settings.address) lines.push(settings.address);
+    if (settings.phoneNumber) lines.push(`Ph: ${settings.phoneNumber}`);
+    if (settings.gstNumber) lines.push(`GST: ${settings.gstNumber}`);
+    lines.push('================================');
+    lines.push(`Bill No: #${bill.billNumber}`);
+    lines.push(`Date: ${formatDisplayDate(bill.date)}`);
+    lines.push(`Hotel: ${bill.hotelName}`);
+    lines.push('--------------------------------');
+    lines.push('Item              Kg   Rate   Amt');
+    lines.push('--------------------------------');
+    bill.items.forEach((it) => {
+      const name = it.productName.padEnd(16).slice(0, 16);
+      const kg = it.kg.toFixed(2).padStart(5);
+      const rate = Math.round(it.pricePerKg).toString().padStart(6);
+      const amt = Math.round(it.amount).toString().padStart(5);
+      lines.push(`${name} ${kg} ${rate} ${amt}`);
+    });
+    lines.push('--------------------------------');
+    lines.push(`Total Quantity: ${bill.totalKg.toFixed(2)} KG`);
+    lines.push(`GRAND TOTAL: Rs. ${Math.round(bill.totalAmount)}`);
+    lines.push('================================');
+    if (settings.upiId) lines.push(`UPI: ${settings.upiId}`);
+    lines.push('Thank you! Visit again.');
+    lines.push('================================');
+
+    const content = lines.join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Bill_${bill.billNumber}_${bill.date}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('Failed to save receipt file to phone:', e);
   }
 }

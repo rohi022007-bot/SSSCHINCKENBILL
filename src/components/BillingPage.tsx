@@ -1,5 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { Bluetooth, Calculator, Check, Plus, RefreshCw, Sparkles, Building2, ShoppingBag, X } from 'lucide-react';
+import {
+  Bluetooth,
+  Calculator,
+  Check,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Building2,
+  ShoppingBag,
+  X,
+  ChevronDown,
+  ChevronUp,
+  Percent,
+  Tag,
+  RotateCcw,
+} from 'lucide-react';
 import { Bill, BillItem, DailyPriceRecord, LanguageCode, ProductItem, ShopSettings } from '../types';
 import { getNextBillNumber, getTodayDateString } from '../utils/storage';
 import { TRANSLATIONS } from '../utils/translations';
@@ -13,6 +28,7 @@ interface BillingPageProps {
   onSaveBill: (bill: Bill) => void;
   onOpenReceipt: (bill: Bill) => void;
   onNavigateToDailyPrice: () => void;
+  onAddHotel?: (newHotel: string) => void;
 }
 
 interface ProductBillingState {
@@ -31,14 +47,26 @@ export const BillingPage: React.FC<BillingPageProps> = ({
   onSaveBill,
   onOpenReceipt,
   onNavigateToDailyPrice,
+  onAddHotel,
 }) => {
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
   const todayStr = getTodayDateString();
 
   // Hotel Selection State
-  const [selectedHotel, setSelectedHotel] = useState<string>(hotels[0] || 'Aromake Restaurant');
+  const [selectedHotel, setSelectedHotel] = useState<string>(hotels[0] || 'K.N. Hotel');
   const [customHotelInput, setCustomHotelInput] = useState<string>('');
   const [isCustomHotel, setIsCustomHotel] = useState<boolean>(false);
+  const [isAddingHotel, setIsAddingHotel] = useState<boolean>(false);
+  const [newHotelName, setNewHotelName] = useState<string>('');
+  const [addNotification, setAddNotification] = useState<string | null>(null);
+
+  // Price Reduce (Aromake / Discount) State
+  const [isReduceOpen, setIsReduceOpen] = useState<boolean>(false);
+  const [reduceAmountInput, setReduceAmountInput] = useState<string>('5'); // Default -5 as shown in screenshot
+  const [selectedReduceProductId, setSelectedReduceProductId] = useState<string>(products[0]?.id || '');
+  // Map of productId -> discount amount (e.g. { 'p1': 5 })
+  const [productReductions, setProductReductions] = useState<Record<string, number>>({});
+  const [reduceNotification, setReduceNotification] = useState<string | null>(null);
 
   // Billing items input state: map of productId -> { kgInput, priceInput }
   const [billingInputs, setBillingInputs] = useState<Record<string, ProductBillingState>>({});
@@ -46,12 +74,19 @@ export const BillingPage: React.FC<BillingPageProps> = ({
   // Active quick filter / search
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Active rate helper
-  const getProductRate = (product: ProductItem): number => {
+  // Base rate before discount
+  const getBaseProductRate = (product: ProductItem): number => {
     if (dailyPrices && dailyPrices.prices[product.id] !== undefined) {
       return dailyPrices.prices[product.id];
     }
     return product.pricePerKg || 0;
+  };
+
+  // Active rate after per-product reduction
+  const getProductRate = (product: ProductItem): number => {
+    const base = getBaseProductRate(product);
+    const reduction = productReductions[product.id] || 0;
+    return Math.max(0, base - reduction);
   };
 
   // Synchronized inputs handler
@@ -119,7 +154,93 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     });
   };
 
-  // Calculate bill items
+  // Apply price reduction for the selected radio product
+  const handleApplyReduction = (targetProductId?: string, customAmt?: number) => {
+    const prodId = targetProductId || selectedReduceProductId;
+    const prod = products.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    const amt = customAmt !== undefined ? customAmt : Math.abs(parseFloat(reduceAmountInput) || 5);
+    const newReductions = {
+      ...productReductions,
+      [prodId]: amt,
+    };
+    setProductReductions(newReductions);
+
+    // Recalculate price if KG is already entered for this product
+    const baseRate = getBaseProductRate(prod);
+    const newRate = Math.max(0, baseRate - amt);
+    setBillingInputs((prev) => {
+      const existing = prev[prodId];
+      if (existing && existing.kgInput && parseFloat(existing.kgInput) > 0) {
+        const kg = parseFloat(existing.kgInput);
+        return {
+          ...prev,
+          [prodId]: {
+            ...existing,
+            priceInput: Math.round(kg * newRate).toString(),
+          },
+        };
+      }
+      return prev;
+    });
+
+    setReduceNotification(`Reduced ₹${amt}/kg for "${prod.name}" (Now ₹${newRate}/kg)`);
+    setTimeout(() => setReduceNotification(null), 3500);
+  };
+
+  const handleRemoveProductReduction = (prodId: string) => {
+    const prod = products.find((p) => p.id === prodId);
+    setProductReductions((prev) => {
+      const copy = { ...prev };
+      delete copy[prodId];
+      return copy;
+    });
+
+    if (prod) {
+      const normalRate = getBaseProductRate(prod);
+      setBillingInputs((prev) => {
+        const existing = prev[prodId];
+        if (existing && existing.kgInput && parseFloat(existing.kgInput) > 0) {
+          const kg = parseFloat(existing.kgInput);
+          return {
+            ...prev,
+            [prodId]: {
+              ...existing,
+              priceInput: Math.round(kg * normalRate).toString(),
+            },
+          };
+        }
+        return prev;
+      });
+      setReduceNotification(`Restored normal price for "${prod.name}" (₹${normalRate}/kg)`);
+      setTimeout(() => setReduceNotification(null), 3000);
+    }
+  };
+
+  const handleClearAllReductions = () => {
+    setProductReductions({});
+    // Reset all products to base rate calculations
+    setBillingInputs((prev) => {
+      const updated = { ...prev };
+      products.forEach((p) => {
+        const existing = updated[p.id];
+        if (existing && existing.kgInput && parseFloat(existing.kgInput) > 0) {
+          const kg = parseFloat(existing.kgInput);
+          const baseRate = getBaseProductRate(p);
+          updated[p.id] = {
+            ...existing,
+            priceInput: Math.round(kg * baseRate).toString(),
+          };
+        }
+      });
+      return updated;
+    });
+    setReduceNotification('All price reductions cleared.');
+    setTimeout(() => setReduceNotification(null), 3000);
+  };
+
+  // Calculate active bill items
   const activeBillItems: BillItem[] = useMemo(() => {
     const items: BillItem[] = [];
     products.forEach((product) => {
@@ -140,7 +261,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
       }
     });
     return items;
-  }, [billingInputs, products, dailyPrices]);
+  }, [billingInputs, products, dailyPrices, productReductions]);
 
   const totalKg = useMemo(() => {
     return activeBillItems.reduce((sum, item) => sum + item.kg, 0);
@@ -158,7 +279,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     }
 
     const currentHotel = isCustomHotel
-      ? customHotelInput.trim() || 'Aromake Hotel'
+      ? customHotelInput.trim() || 'Custom Customer'
       : selectedHotel;
 
     const newBill: Bill = {
@@ -193,6 +314,34 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     );
   }, [products, searchTerm]);
 
+  const handleSaveNewHotel = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newHotelName.trim();
+    if (!trimmed) return;
+    if (onAddHotel) {
+      onAddHotel(trimmed);
+    }
+    setSelectedHotel(trimmed);
+    setIsCustomHotel(false);
+    setNewHotelName('');
+    setIsAddingHotel(false);
+    setAddNotification(`Hotel "${trimmed}" added & selected!`);
+    setTimeout(() => setAddNotification(null), 3500);
+  };
+
+  const handleDropdownChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    if (val === '__custom__') {
+      setIsCustomHotel(true);
+    } else {
+      setIsCustomHotel(false);
+      setSelectedHotel(val);
+    }
+  };
+
+  // Count active reductions
+  const activeReductionsCount = Object.keys(productReductions).length;
+
   return (
     <div id="page-billing" className="pb-28 pt-2 px-4 max-w-md mx-auto">
       {/* Missing Daily Prices Banner */}
@@ -211,76 +360,332 @@ export const BillingPage: React.FC<BillingPageProps> = ({
         </div>
       )}
 
-      {/* Hotel Selection Section (Aromake Functionality) */}
-      <div className="bg-white border border-emerald-200 rounded-3xl p-3.5 shadow-xs mb-3.5">
-        <div className="flex items-center justify-between mb-2">
+      {/* Hotel Selection Section with Dropdown and Add Button */}
+      <div className="bg-white border border-emerald-200 rounded-3xl p-3.5 shadow-xs mb-3 space-y-2.5">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950 uppercase tracking-wide">
             <Building2 className="w-4 h-4 text-emerald-700" />
             <span>{t.selectHotel}</span>
+            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded-md">
+              {hotels.length}
+            </span>
           </div>
 
-          {/* Quick "Aromake" preset button */}
           <button
-            id="quick-aromake-select-btn"
+            id="btn-open-add-hotel"
             type="button"
             onClick={() => {
-              setIsCustomHotel(false);
-              setSelectedHotel('Aromake Restaurant');
+              setIsAddingHotel((prev) => !prev);
+              setNewHotelName('');
             }}
-            className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded-xl text-xs font-extrabold flex items-center gap-1 transition-all active:scale-95 shadow-2xs"
+            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition-all active:scale-95 shadow-xs"
           >
-            <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
-            <span>{t.aromake}</span>
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Hotel</span>
           </button>
         </div>
 
-        {/* Quick Hotel chips */}
-        <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-none">
-          {hotels.map((hotel) => {
-            const isSelected = !isCustomHotel && selectedHotel === hotel;
-            return (
+        {/* Notification when hotel added */}
+        {addNotification && (
+          <div className="bg-emerald-600 text-white p-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs animate-in fade-in">
+            <Check className="w-4 h-4 flex-shrink-0" />
+            <span>{addNotification}</span>
+          </div>
+        )}
+
+        {/* Inline Add Hotel Form */}
+        {isAddingHotel && (
+          <form
+            onSubmit={handleSaveNewHotel}
+            className="bg-emerald-50/90 border border-emerald-300 rounded-2xl p-3 space-y-2 animate-in fade-in slide-in-from-top-1"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-emerald-950 uppercase tracking-wider">
+                Add New Hotel Name
+              </span>
               <button
-                key={hotel}
                 type="button"
-                onClick={() => {
-                  setIsCustomHotel(false);
-                  setSelectedHotel(hotel);
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                  isSelected
-                    ? 'bg-emerald-700 text-white shadow-xs scale-102'
-                    : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100/80 border border-emerald-200/60'
-                }`}
+                onClick={() => setIsAddingHotel(false)}
+                className="text-gray-400 hover:text-gray-700 p-0.5"
               >
-                {hotel}
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setIsCustomHotel(true)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-              isCustomHotel
-                ? 'bg-emerald-700 text-white shadow-xs'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-200'
-            }`}
+            </div>
+            <div className="flex gap-2">
+              <input
+                id="input-new-hotel-billing"
+                type="text"
+                value={newHotelName}
+                onChange={(e) => setNewHotelName(e.target.value)}
+                placeholder="Enter hotel name..."
+                className="flex-1 px-3 py-2 bg-white border border-emerald-300 rounded-xl text-xs font-bold text-gray-900 outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700"
+                autoFocus
+              />
+              <button
+                id="btn-save-new-hotel-billing"
+                type="submit"
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold whitespace-nowrap shadow-xs active:scale-95"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Dropdown for Hotel Selection */}
+        <div className="relative">
+          <select
+            id="hotel-dropdown-select"
+            value={isCustomHotel ? '__custom__' : selectedHotel}
+            onChange={handleDropdownChange}
+            className="w-full h-12 px-3.5 pr-9 bg-emerald-50/60 hover:bg-emerald-50/90 border-2 border-emerald-300 focus:border-emerald-600 focus:bg-white rounded-2xl text-xs sm:text-sm font-bold text-emerald-950 outline-none appearance-none transition-colors cursor-pointer"
           >
-            + Other Hotel
-          </button>
+            <optgroup label="Registered Hotels">
+              {hotels.map((hotel) => (
+                <option key={hotel} value={hotel} className="py-1 font-semibold text-gray-900">
+                  {hotel}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Other">
+              <option value="__custom__" className="py-1 font-bold text-emerald-800">
+                ➕ Other / One-time Customer...
+              </option>
+            </optgroup>
+          </select>
+          {/* Custom chevron */}
+          <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-emerald-700">
+            <ChevronDown className="w-5 h-5" />
+          </div>
         </div>
 
-        {/* Custom Hotel Input if selected */}
+        {/* Custom Hotel Input if selected from dropdown */}
         {isCustomHotel && (
-          <div className="mt-2.5 pt-2 border-t border-emerald-100">
+          <div className="pt-1 animate-in fade-in">
             <input
               id="custom-hotel-text-input"
               type="text"
               value={customHotelInput}
               onChange={(e) => setCustomHotelInput(e.target.value)}
-              placeholder="Enter customer / hotel name (e.g. Aromake Biriyani)"
-              className="w-full px-3.5 py-2 bg-emerald-50/50 border border-emerald-300 rounded-xl text-xs font-bold text-gray-900 outline-none focus:border-emerald-600 focus:bg-white"
+              placeholder="Type customer or hotel name for this bill..."
+              className="w-full px-3.5 py-2.5 bg-emerald-50/60 border border-emerald-400 rounded-xl text-xs font-bold text-gray-900 outline-none focus:border-emerald-700 focus:bg-white"
               autoFocus
             />
+          </div>
+        )}
+      </div>
+
+      {/* ======================================================== */}
+      {/* PRICE REDUCE / AROMAKE RATE REDUCE CONTAINER (AS REQUESTED) */}
+      {/* ======================================================== */}
+      <div id="price-reduce-container" className="mb-3.5">
+        {/* Main Green Bar matching user diagram */}
+        <div
+          onClick={() => setIsReduceOpen((prev) => !prev)}
+          className="bg-[#00a859] hover:bg-[#00964f] text-white rounded-2xl p-2.5 px-3.5 flex items-center justify-between shadow-md cursor-pointer transition-all active:scale-[0.99] select-none"
+        >
+          {/* Left Text */}
+          <div className="flex items-center gap-2">
+            <Tag className="w-4 h-4 text-emerald-100" />
+            <span className="text-sm sm:text-base font-extrabold tracking-wide">
+              price reduce
+            </span>
+            {activeReductionsCount > 0 && (
+              <span className="text-[10px] font-extrabold bg-white text-[#00a859] px-2 py-0.5 rounded-full shadow-2xs">
+                {activeReductionsCount} Active
+              </span>
+            )}
+          </div>
+
+          {/* Center: -5 / Discount Pill Input Box (matching screenshot) */}
+          <div
+            className="flex items-center justify-center bg-white text-gray-950 font-black text-sm sm:text-base px-3 py-1 rounded-xl shadow-inner min-w-[60px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span>-</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={reduceAmountInput}
+              onChange={(e) => {
+                const val = e.target.value.replace(/[^0-9]/g, '');
+                setReduceAmountInput(val);
+              }}
+              className="w-8 text-center font-black bg-transparent outline-none text-gray-950"
+              placeholder="5"
+            />
+          </div>
+
+          {/* Right: Black / White Dropdown Triangle Chevron (matching screenshot) */}
+          <div className="flex items-center gap-1 text-black bg-white/90 p-1.5 rounded-lg shadow-2xs">
+            {isReduceOpen ? (
+              <ChevronUp className="w-4 h-4 stroke-[3]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 stroke-[3]" />
+            )}
+          </div>
+        </div>
+
+        {/* Notification when price reduced */}
+        {reduceNotification && (
+          <div className="mt-2 bg-emerald-600 text-white p-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs animate-in fade-in">
+            <Check className="w-4 h-4 flex-shrink-0" />
+            <span>{reduceNotification}</span>
+          </div>
+        )}
+
+        {/* Expanded Dropdown Drawer for Product Radio Selection */}
+        {isReduceOpen && (
+          <div className="mt-2 bg-white border-2 border-emerald-300 rounded-3xl p-3.5 shadow-md space-y-3 animate-in fade-in slide-in-from-top-2">
+            {/* Header & Clear Option */}
+            <div className="flex items-center justify-between pb-2 border-b border-emerald-100">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                <Percent className="w-4 h-4 text-emerald-700" />
+                <span>Select Product to Reduce Price (-₹{reduceAmountInput || '5'})</span>
+              </div>
+
+              {activeReductionsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllReductions}
+                  className="text-[11px] font-bold text-red-600 hover:text-red-700 flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-lg border border-red-200"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Rates</span>
+                </button>
+              )}
+            </div>
+
+            {/* Quick Reduction Amount Selector */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              <span className="text-[11px] font-bold text-gray-500 whitespace-nowrap">Amount:</span>
+              {[2, 3, 5, 10, 15, 20].map((amt) => {
+                const isSelected = reduceAmountInput === amt.toString();
+                return (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => {
+                      setReduceAmountInput(amt.toString());
+                      if (selectedReduceProductId) {
+                        handleApplyReduction(selectedReduceProductId, amt);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-black transition-all ${
+                      isSelected
+                        ? 'bg-[#00a859] text-white shadow-xs scale-105'
+                        : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200'
+                    }`}
+                  >
+                    -₹{amt}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Radio Button List of All Chicken Products */}
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+              {products.map((product) => {
+                const baseRate = getBaseProductRate(product);
+                const currentReduction = productReductions[product.id] || 0;
+                const effectiveRate = Math.max(0, baseRate - currentReduction);
+                const isRadioSelected = selectedReduceProductId === product.id;
+                const hasActiveDiscount = currentReduction > 0;
+
+                const targetDiscountVal = parseFloat(reduceAmountInput) || 5;
+                const previewRate = Math.max(0, baseRate - targetDiscountVal);
+
+                return (
+                  <label
+                    key={product.id}
+                    className={`flex items-center justify-between p-2.5 rounded-2xl border transition-all cursor-pointer select-none ${
+                      isRadioSelected
+                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
+                        : hasActiveDiscount
+                        ? 'bg-emerald-50/50 border-emerald-300'
+                        : 'bg-gray-50/70 border-gray-200 hover:bg-emerald-50/30'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Radio button circle */}
+                      <input
+                        type="radio"
+                        name="reduce-product-radio"
+                        checked={isRadioSelected}
+                        onChange={() => {
+                          setSelectedReduceProductId(product.id);
+                        }}
+                        className="w-4 h-4 text-emerald-600 border-gray-300 focus:ring-emerald-500 cursor-pointer accent-[#00a859]"
+                      />
+                      <div className="truncate">
+                        <span className="text-xs sm:text-sm font-bold text-gray-900 block truncate">
+                          {product.name}
+                        </span>
+                        <span className="text-[11px] text-gray-500">
+                          Regular: ₹{baseRate}/kg
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Price Status & Action */}
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      {hasActiveDiscount ? (
+                        <div className="text-right">
+                          <span className="text-xs font-black text-[#00a859] block">
+                            ₹{effectiveRate}/kg
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded">
+                            -₹{currentReduction} off
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-right">
+                          <span className="text-xs font-bold text-gray-700 block">
+                            ₹{baseRate}/kg
+                          </span>
+                          {isRadioSelected && (
+                            <span className="text-[10px] font-bold text-emerald-600">
+                              → ₹{previewRate} (-₹{targetDiscountVal})
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {hasActiveDiscount && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleRemoveProductReduction(product.id);
+                          }}
+                          className="text-gray-400 hover:text-red-500 p-1"
+                          title="Remove discount"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            {/* Apply Reduction Button */}
+            <div className="pt-1">
+              <button
+                id="btn-apply-price-reduction"
+                type="button"
+                onClick={() => handleApplyReduction()}
+                className="w-full py-2.5 px-3 bg-[#00a859] hover:bg-[#00964f] active:bg-emerald-800 text-white font-extrabold text-xs sm:text-sm rounded-2xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-98"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  Apply -₹{reduceAmountInput || '5'} to{' '}
+                  {products.find((p) => p.id === selectedReduceProductId)?.name || 'Selected Product'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -307,7 +712,11 @@ export const BillingPage: React.FC<BillingPageProps> = ({
       {/* Product Billing Cards with Synchronized KG & Price Inputs */}
       <div className="space-y-2.5">
         {filteredProducts.map((product) => {
+          const baseRate = getBaseProductRate(product);
+          const currentReduction = productReductions[product.id] || 0;
           const rate = getProductRate(product);
+          const hasDiscount = currentReduction > 0;
+
           const currentKg = billingInputs[product.id]?.kgInput || '';
           const currentPrice = billingInputs[product.id]?.priceInput || '';
           const isItemActive = parseFloat(currentKg) > 0 || parseFloat(currentPrice) > 0;
@@ -328,9 +737,23 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <h4 className="text-xs sm:text-sm font-bold text-gray-900 truncate">
                     {product.name}
                   </h4>
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-extrabold flex-shrink-0">
-                    ₹{rate}/kg
-                  </span>
+                  {hasDiscount ? (
+                    <div className="flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-lg bg-[#00a859] text-white text-[10px] font-extrabold flex-shrink-0 shadow-2xs">
+                        ₹{rate}/kg
+                      </span>
+                      <span className="text-[10px] font-bold text-gray-400 line-through">
+                        ₹{baseRate}
+                      </span>
+                      <span className="text-[9px] font-extrabold text-emerald-700 bg-emerald-100 px-1 py-0.2 rounded">
+                        -₹{currentReduction}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-extrabold flex-shrink-0">
+                      ₹{rate}/kg
+                    </span>
+                  )}
                 </div>
 
                 {isItemActive && (
@@ -462,3 +885,4 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     </div>
   );
 };
+
