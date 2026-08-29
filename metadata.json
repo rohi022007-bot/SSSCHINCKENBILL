@@ -1,0 +1,6 @@
+{
+  "name": "Chicken Billing App",
+  "description": "Mobile Chicken Billing application with Daily Price management, synchronized Price/KG billing, Register records, Sales Totals, and Bluetooth thermal printer support in a clean Green and White theme.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
